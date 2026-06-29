@@ -34,7 +34,7 @@ SELECT
         pg_total_relation_size(t.schemaname||'.'||t.tablename)
         - pg_table_size(t.schemaname||'.'||t.tablename)
         - pg_indexes_size(t.schemaname||'.'||t.tablename)
-    ) AS 其他(TOAST等),
+    ) AS 其他_TOAST等, -- 别名中不使用括号等特殊符号
     (SELECT n_live_tup FROM pg_stat_user_tables WHERE schemaname=t.schemaname AND relname=t.tablename) AS 存活行数,
     (SELECT n_dead_tup FROM pg_stat_user_tables WHERE schemaname=t.schemaname AND relname=t.tablename) AS 死行数
 FROM pg_tables t
