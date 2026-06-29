@@ -13,33 +13,35 @@ FROM pg_database
 WHERE pg_database.datname = current_database();
 
 -- 2. Schema 级空间分布
+-- 注意：用 quote_ident() 保留大写表名，防止 PG 隐式转小写找不到表
 SELECT
     schemaname AS 模式名,
-    pg_size_pretty(SUM(pg_total_relation_size(schemaname||'.'||tablename)::bigint)) AS 总空间,
-    pg_size_pretty(SUM(pg_table_size(schemaname||'.'||tablename)::bigint)) AS 表空间,
-    pg_size_pretty(SUM(pg_indexes_size(schemaname||'.'||tablename)::bigint)) AS 索引空间,
+    pg_size_pretty(SUM(pg_total_relation_size((quote_ident(schemaname)||'.'||quote_ident(tablename))::regclass))) AS 总空间,
+    pg_size_pretty(SUM(pg_table_size((quote_ident(schemaname)||'.'||quote_ident(tablename))::regclass))) AS 表空间,
+    pg_size_pretty(SUM(pg_indexes_size((quote_ident(schemaname)||'.'||quote_ident(tablename))::regclass))) AS 索引空间,
     COUNT(*) AS 表数量
 FROM pg_tables
 WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
 GROUP BY schemaname
-ORDER BY SUM(pg_total_relation_size(schemaname||'.'||tablename)::bigint) DESC;
+ORDER BY SUM(pg_total_relation_size((quote_ident(schemaname)||'.'||quote_ident(tablename))::regclass)) DESC;
 
 -- 3. TOP 50 大表（含索引空间）
+-- 注意：用 quote_ident() 保留大写表名的原始大小写，防止 PG 隐式转小写找不到表
 SELECT
     t.schemaname || '.' || t.tablename AS 表名,
-    pg_size_pretty(pg_total_relation_size(t.schemaname||'.'||t.tablename)::bigint) AS 总空间,
-    pg_size_pretty(pg_table_size(t.schemaname||'.'||t.tablename)::bigint) AS 表数据空间,
-    pg_size_pretty(pg_indexes_size(t.schemaname||'.'||t.tablename)::bigint) AS 索引空间,
+    pg_size_pretty(pg_total_relation_size((quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass)) AS 总空间,
+    pg_size_pretty(pg_table_size((quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass)) AS 表数据空间,
+    pg_size_pretty(pg_indexes_size((quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass)) AS 索引空间,
     pg_size_pretty(
-        pg_total_relation_size(t.schemaname||'.'||t.tablename)
-        - pg_table_size(t.schemaname||'.'||t.tablename)
-        - pg_indexes_size(t.schemaname||'.'||t.tablename)
-    ) AS 其他_TOAST等, -- 别名中不使用括号等特殊符号
+        pg_total_relation_size((quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass)
+        - pg_table_size((quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass)
+        - pg_indexes_size((quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass)
+    ) AS 其他_TOAST等,
     (SELECT n_live_tup FROM pg_stat_user_tables WHERE schemaname=t.schemaname AND relname=t.tablename) AS 存活行数,
     (SELECT n_dead_tup FROM pg_stat_user_tables WHERE schemaname=t.schemaname AND relname=t.tablename) AS 死行数
 FROM pg_tables t
 WHERE t.schemaname NOT IN ('pg_catalog', 'information_schema')
-ORDER BY pg_total_relation_size(t.schemaname||'.'||t.tablename)::bigint DESC
+ORDER BY pg_total_relation_size((quote_ident(t.schemaname)||'.'||quote_ident(t.tablename))::regclass) DESC
 LIMIT 50;
 
 -- 4. 表膨胀分析（需要 pgstattuple 扩展，如未安装则跳过）
@@ -56,27 +58,27 @@ LIMIT 50;
 SELECT
     i.schemaname || '.' || i.indexname AS 索引名,
     i.schemaname || '.' || i.tablename AS 所属表,
-    pg_size_pretty(pg_relation_size((i.schemaname||'.'||i.indexname)::regclass)::bigint) AS 索引大小,
+    pg_size_pretty(pg_relation_size((quote_ident(i.schemaname)||'.'||quote_ident(i.indexname))::regclass)) AS 索引大小,
     ui.idx_scan AS 索引扫描次数,
     ui.idx_tup_read AS 读取行数,
     ui.idx_tup_fetch AS 获取行数
 FROM pg_indexes i
 JOIN pg_stat_user_indexes ui ON ui.indexrelname = i.indexname AND ui.schemaname = i.schemaname
 WHERE i.schemaname NOT IN ('pg_catalog', 'information_schema')
-ORDER BY pg_relation_size((i.schemaname||'.'||i.indexname)::regclass)::bigint DESC
+ORDER BY pg_relation_size((quote_ident(i.schemaname)||'.'||quote_ident(i.indexname))::regclass) DESC
 LIMIT 50;
 
 -- 6. 从未使用的索引（idx_scan = 0 或极低）
 SELECT
     i.schemaname || '.' || i.indexname AS 索引名,
     i.schemaname || '.' || i.tablename AS 所属表,
-    pg_size_pretty(pg_relation_size((i.schemaname||'.'||i.indexname)::regclass)::bigint) AS 索引大小,
+    pg_size_pretty(pg_relation_size((quote_ident(i.schemaname)||'.'||quote_ident(i.indexname))::regclass)) AS 索引大小,
     ui.idx_scan AS 扫描次数
 FROM pg_indexes i
 JOIN pg_stat_user_indexes ui ON ui.indexrelname = i.indexname AND ui.schemaname = i.schemaname
 WHERE i.schemaname NOT IN ('pg_catalog', 'information_schema')
   AND ui.idx_scan = 0
-ORDER BY pg_relation_size((i.schemaname||'.'||i.indexname)::regclass)::bigint DESC;
+ORDER BY pg_relation_size((quote_ident(i.schemaname)||'.'||quote_ident(i.indexname))::regclass) DESC;
 
 -- 7. 重复索引检测
 SELECT
